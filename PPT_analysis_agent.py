@@ -1,4 +1,3 @@
-import os
 import json
 import re
 from io import BytesIO
@@ -6,7 +5,6 @@ from io import BytesIO
 import streamlit as st
 import pandas as pd
 from pptx import Presentation
-from dotenv import load_dotenv
 
 from phi.agent import Agent
 from phi.model.groq import Groq
@@ -15,8 +13,6 @@ from phi.model.groq import Groq
 # ============================================================
 # 1. CONFIGURATION
 # ============================================================
-
-load_dotenv()
 
 st.set_page_config(
     page_title="PPT Relevance Analyzer",
@@ -37,14 +33,13 @@ SCORING_CRITERIA = {
 
 
 def get_api_key():
-    """Read the API key from environment variables or Streamlit secrets."""
-    key = os.getenv("GROQ_API_KEY", "")
-    if not key:
-        try:
-            key = st.secrets.get("GROQ_API_KEY", "")
-        except Exception:
-            key = ""
-    return key
+    """Read the Groq API key from Streamlit secrets."""
+    try:
+        api_key = st.secrets["GROQ_API_KEY"]
+        return api_key
+    except (KeyError, FileNotFoundError):
+        st.error("Groq API key is missing.")
+        st.stop()
 
 
 # ============================================================
@@ -532,13 +527,6 @@ with st.sidebar:
         st.success("Groq API key detected")
     else:
         st.error("Groq API key not found")
-
-if not api_key:
-    st.error(
-        "Add GROQ_API_KEY to your .env file or Streamlit secrets, "
-        "then restart the application."
-    )
-    st.stop()
 
 upload_col, details_col = st.columns([1, 1.25], gap="large")
 
