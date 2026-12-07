@@ -41,6 +41,7 @@ def get_api_key():
         st.error("Groq API key is missing.")
         st.stop()
 
+api_key=get_api_key()
 
 # ============================================================
 # 2. PPT TEXT AND TABLE EXTRACTION
