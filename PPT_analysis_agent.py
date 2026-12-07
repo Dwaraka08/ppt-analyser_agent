@@ -1,6 +1,6 @@
 import json
+import os
 import re
-from io import BytesIO
 
 import streamlit as st
 import pandas as pd
@@ -33,15 +33,35 @@ SCORING_CRITERIA = {
 
 
 def get_api_key():
-    """Read the Groq API key from Streamlit secrets."""
+    """Read the key from Streamlit Secrets, with an environment fallback."""
+    api_key = None
+
+    # Streamlit Cloud: Manage app -> Settings -> Secrets.
+    # Local: .streamlit/secrets.toml. If secrets are not configured,
+    # Streamlit may raise an exception when st.secrets is accessed.
     try:
-        api_key = st.secrets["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"]
-        return api_key
-    except (KeyError, FileNotFoundError):
-        st.error("Groq API key is missing.")
+        api_key = st.secrets.get("GROQ_API_KEY")
+    except Exception:
+        api_key = None
+
+    # Optional fallback for environment-based deployments/local development.
+    if not api_key:
+        api_key = os.environ.get("GROQ_API_KEY")
+
+    if not isinstance(api_key, str) or not api_key.strip():
+        st.error(
+            "Groq API key is missing. In Streamlit Community Cloud, open "
+            "Manage app -> Settings -> Secrets and add this exact root-level entry:"
+        )
+        st.code('GROQ_API_KEY = "your_actual_groq_api_key"', language="toml")
+        st.info(
+            "The secret name must be exactly GROQ_API_KEY (uppercase). "
+            "Save the secret and reboot the app. Do not add it to GitHub or app.py."
+        )
         st.stop()
 
-api_key=get_api_key()
+    return api_key.strip()
+
 
 # ============================================================
 # 2. PPT TEXT AND TABLE EXTRACTION
