@@ -35,7 +35,7 @@ SCORING_CRITERIA = {
 def get_api_key():
     """Read the Groq API key from Streamlit secrets."""
     try:
-        api_key = st.secrets["GROQ_API_KEY"]
+        api_key = st.secrets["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"]
         return api_key
     except (KeyError, FileNotFoundError):
         st.error("Groq API key is missing.")
