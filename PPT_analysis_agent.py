@@ -40,7 +40,7 @@ def get_api_key():
     # Local: .streamlit/secrets.toml. If secrets are not configured,
     # Streamlit may raise an exception when st.secrets is accessed.
     try:
-        api_key = st.secrets.get("GROQ_API_KEY")
+        api_key = st.secrets.get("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")
     except Exception:
         api_key = None
 
