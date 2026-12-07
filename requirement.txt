@@ -1,6 +1,0 @@
-streamlit
-phidata
-groq
-python-pptx
-python-dotenv
-pandas
