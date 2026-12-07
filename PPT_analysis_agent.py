@@ -46,7 +46,7 @@ def get_api_key():
 
     # Optional fallback for environment-based deployments/local development.
     if not api_key:
-        api_key = os.environ.get("GROQ_API_KEY")
+        api_key = os.environ.get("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")
 
     if not isinstance(api_key, str) or not api_key.strip():
         st.error(
@@ -329,115 +329,163 @@ def render_list_section(title, items, empty_message="No items returned."):
         st.markdown(f"- {item}")
 
 
+
 def render_report(evaluation):
     score = evaluation["overall_score"]
     level = evaluation["relevance_level"]
+    level_colors = {
+        "Highly Relevant": "#16a36a",
+        "Relevant": "#2f80ed",
+        "Partially Relevant": "#d69e2e",
+        "Low Relevance": "#d9534f",
+    }
+    accent = level_colors.get(level, "#64748b")
 
-    st.divider()
-    st.header("Analysis Results")
+    st.markdown(
+        f"""
+        <div class="report-heading">
+            <div>
+                <div class="eyebrow">ANALYSIS COMPLETE</div>
+                <h2>Presentation intelligence report</h2>
+                <p>Evidence-based assessment of how well the presentation addresses the stated problem.</p>
+            </div>
+            <div class="status-pill" style="--status-color:{accent}">
+                <span class="status-dot"></span>{level}
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    score_col, level_col, criteria_col = st.columns([1, 1, 1])
+    a, b, c = st.columns([1.05, 1, 1], gap="medium")
+    with a:
+        st.markdown(
+            f"""<div class="metric-card score-card">
+                <div class="metric-label">OVERALL RELEVANCE</div>
+                <div class="score-number">{score:.1f}<span>/100</span></div>
+                <div class="score-track"><div style="width:{max(0,min(score,100))}%;background:{accent}"></div></div>
+                <div class="metric-foot">Weighted score across five criteria</div>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+    with b:
+        st.markdown(
+            f"""<div class="metric-card">
+                <div class="metric-label">EVALUATION CRITERIA</div>
+                <div class="metric-number">{len(evaluation["criteria"])}<span> / 5</span></div>
+                <div class="metric-foot">Weighted dimensions reviewed</div>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+    with c:
+        coverage_count = len(evaluation.get("coverage_matrix", []))
+        st.markdown(
+            f"""<div class="metric-card">
+                <div class="metric-label">PROBLEM REQUIREMENTS</div>
+                <div class="metric-number">{coverage_count}</div>
+                <div class="metric-foot">Requirements checked against slide evidence</div>
+            </div>""",
+            unsafe_allow_html=True,
+        )
 
-    with score_col:
-        st.metric("Overall relevance score", f"{score:.2f} / 100")
-
-    with level_col:
-        st.metric("Relevance level", level)
-
-    with criteria_col:
-        st.metric("Evaluation criteria", len(evaluation["criteria"]))
-
-    st.progress(min(max(score / 100, 0.0), 1.0))
-
-    st.subheader("Criterion-wise evaluation")
+    st.markdown('<div class="section-kicker">SCORING BREAKDOWN</div>', unsafe_allow_html=True)
     criteria_rows = []
     for item in evaluation["criteria"]:
         criteria_rows.append({
-            "Criterion": item["name"],
-            "Weight (%)": item["weight"],
-            "Rating (%)": item["rating"],
-            "Weighted contribution": round(
-                item["weight"] * item["rating"] / 100, 2
-            ),
+            "Evaluation criterion": item["name"],
+            "Weight": f'{item["weight"]}%',
+            "Rating": f'{item["rating"]:.0f}%',
+            "Weighted contribution": round(item["weight"] * item["rating"] / 100, 2),
         })
-
     criteria_df = pd.DataFrame(criteria_rows)
     st.dataframe(criteria_df, use_container_width=True, hide_index=True)
 
-    chart_df = criteria_df.set_index("Criterion")[["Rating (%)"]]
-    st.bar_chart(chart_df)
-
-    st.subheader("Why each score was assigned")
-    for index, item in enumerate(evaluation["criteria"], start=1):
-        with st.expander(
-            f"{index}. {item['name']} — {item['rating']:.0f}/100 "
-            f"(weight {item['weight']}%)",
-            expanded=(index == 1),
-        ):
+    with st.expander("View criterion score details", expanded=True):
+        for index, item in enumerate(evaluation["criteria"], start=1):
+            st.markdown(
+                f'<div class="criterion-title"><span class="criterion-index">{index:02d}</span>'
+                f'<strong>{item["name"]}</strong><span class="criterion-score">{item["rating"]:.0f}%</span></div>',
+                unsafe_allow_html=True,
+            )
+            st.progress(max(0.0, min(float(item["rating"]) / 100, 1.0)))
             st.write(item.get("reason", "No explanation supplied."))
             evidence = item.get("evidence", [])
             missing = item.get("missing_elements", [])
+            x, y = st.columns(2)
+            with x:
+                st.markdown("**Slide evidence**")
+                if evidence:
+                    st.write(" · ".join(map(str, evidence)))
+                else:
+                    st.caption("No slide evidence supplied.")
+            with y:
+                st.markdown("**Areas not covered**")
+                if missing:
+                    for element in missing:
+                        st.markdown(f"- {element}")
+                else:
+                    st.caption("No missing elements identified.")
+            if index != len(evaluation["criteria"]):
+                st.divider()
 
-            st.markdown("**Slide evidence**")
-            if evidence:
-                st.write(", ".join(map(str, evidence)))
-            else:
-                st.caption("No slide evidence supplied.")
-
-            st.markdown("**Missing elements**")
-            if missing:
-                for element in missing:
-                    st.markdown(f"- {element}")
-            else:
-                st.caption("No missing elements identified.")
-
-    st.subheader("Problem statement coverage matrix")
+    st.markdown('<div class="section-kicker">REQUIREMENT COVERAGE</div>', unsafe_allow_html=True)
     coverage = evaluation.get("coverage_matrix", [])
     if coverage:
-        coverage_rows = []
+        status_counts = {"Fully Covered": 0, "Partially Covered": 0, "Missing": 0}
         for item in coverage:
-            coverage_rows.append({
-                "Requirement": item.get("requirement", ""),
-                "Status": item.get("status", ""),
-                "Evidence": ", ".join(map(str, item.get("evidence", []))),
-                "Explanation": item.get("explanation", ""),
-            })
-        st.dataframe(
-            pd.DataFrame(coverage_rows),
-            use_container_width=True,
-            hide_index=True,
-        )
+            status = item.get("status", "")
+            if status in status_counts:
+                status_counts[status] += 1
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Fully covered", status_counts["Fully Covered"])
+        c2.metric("Partially covered", status_counts["Partially Covered"])
+        c3.metric("Missing", status_counts["Missing"])
+        coverage_rows = [{
+            "Requirement": item.get("requirement", ""),
+            "Coverage": item.get("status", ""),
+            "Evidence": ", ".join(map(str, item.get("evidence", []))),
+            "Explanation": item.get("explanation", ""),
+        } for item in coverage]
+        st.dataframe(pd.DataFrame(coverage_rows), use_container_width=True, hide_index=True)
     else:
-        st.info("The AI did not return a coverage matrix.")
+        st.info("The AI did not return a requirement coverage matrix.")
 
-    left, right = st.columns(2)
-    with left:
-        render_list_section("Strengths", evaluation.get("strengths", []))
-        render_list_section("Missing concepts", evaluation.get("missing_concepts", []))
-    with right:
-        render_list_section("Weaknesses", evaluation.get("weaknesses", []))
-        render_list_section("Recommendations", evaluation.get("recommendations", []))
+    st.markdown('<div class="section-kicker">INSIGHTS & NEXT STEPS</div>', unsafe_allow_html=True)
+    tab1, tab2, tab3, tab4 = st.tabs(["Strengths", "Gaps", "Missing concepts", "Recommendations"])
+    with tab1:
+        render_list_section("What the presentation does well", evaluation.get("strengths", []),
+                            "No strengths were identified in the returned analysis.")
+    with tab2:
+        render_list_section("Areas that need improvement", evaluation.get("weaknesses", []),
+                            "No weaknesses were identified in the returned analysis.")
+    with tab3:
+        render_list_section("Concepts not sufficiently addressed", evaluation.get("missing_concepts", []),
+                            "No missing concepts were identified.")
+    with tab4:
+        render_list_section("Recommended improvements", evaluation.get("recommendations", []),
+                            "No recommendations were returned.")
 
-    st.subheader("Overall assessment")
-    st.write(evaluation.get("overall_assessment", "No overall assessment returned."))
+    with st.expander("Overall assessment", expanded=True):
+        st.write(evaluation.get("overall_assessment", "No overall assessment returned."))
 
-    st.download_button(
-        "Download full report (JSON)",
-        data=json.dumps(evaluation, indent=2, ensure_ascii=False),
-        file_name="ppt_relevance_report.json",
-        mime="application/json",
-        use_container_width=False,
-    )
-
-    markdown_report = make_markdown_report(evaluation)
-    st.download_button(
-        "Download report (Markdown)",
-        data=markdown_report,
-        file_name="ppt_relevance_report.md",
-        mime="text/markdown",
-        use_container_width=False,
-    )
-
+    st.markdown('<div class="section-kicker">EXPORT YOUR REPORT</div>', unsafe_allow_html=True)
+    d1, d2 = st.columns(2)
+    with d1:
+        st.download_button(
+            "Download JSON report",
+            data=json.dumps(evaluation, indent=2, ensure_ascii=False),
+            file_name="ppt_relevance_report.json",
+            mime="application/json",
+            use_container_width=True,
+        )
+    with d2:
+        st.download_button(
+            "Download Markdown report",
+            data=make_markdown_report(evaluation),
+            file_name="ppt_relevance_report.md",
+            mime="text/markdown",
+            use_container_width=True,
+        )
 
 def make_markdown_report(evaluation):
     lines = [
@@ -497,94 +545,181 @@ def make_markdown_report(evaluation):
     return "\n".join(lines)
 
 
+
 # ============================================================
-# 7. STREAMLIT FRONTEND
+# 7. PROFESSIONAL STREAMLIT FRONTEND
 # ============================================================
 
 st.markdown(
     """
     <style>
-    .main-title {
-        font-size: 2.1rem;
-        font-weight: 750;
-        margin-bottom: 0.2rem;
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
+
+    :root { --ink:#172033; --muted:#687386; --line:#e6eaf0; --brand:#5367e8; }
+    .stApp { background: #f6f8fc; }
+    [data-testid="stHeader"] { background: rgba(246,248,252,.88); }
+    [data-testid="stAppViewContainer"] .main .block-container {
+        max-width: 1180px; padding-top: 2.1rem; padding-bottom: 3rem;
     }
-    .subtitle {
-        color: #8b93a1;
-        font-size: 1rem;
-        margin-bottom: 1.5rem;
+    html, body, [class*="css"] { font-family: 'DM Sans', sans-serif; }
+    h1,h2,h3 { font-family:'Manrope',sans-serif !important; color:var(--ink); }
+    .hero {
+        background: linear-gradient(120deg,#17223b 0%,#293c70 55%,#5367e8 100%);
+        border-radius: 22px; padding: 32px 34px; color: white; margin-bottom: 25px;
+        box-shadow: 0 14px 35px rgba(35,53,100,.16);
     }
-    div[data-testid="stMetric"] {
-        border: 1px solid rgba(128,128,128,0.22);
-        padding: 14px;
-        border-radius: 12px;
+    .hero-kicker { color:#c7d2fe; font-size:.72rem; font-weight:700; letter-spacing:.16em; }
+    .hero h1 { color:white !important; font-size:2.15rem; line-height:1.2; margin:.55rem 0 .55rem; }
+    .hero p { color:#e1e7ff; font-size:1rem; max-width:720px; margin:0; }
+    .hero-meta { margin-top:20px; display:flex; gap:10px; flex-wrap:wrap; }
+    .hero-chip { border:1px solid rgba(255,255,255,.24); background:rgba(255,255,255,.1);
+        border-radius:999px; padding:6px 11px; font-size:.76rem; color:#f1f4ff; }
+    .section-kicker { color:#667085; font-size:.72rem; font-weight:800; letter-spacing:.13em;
+        margin:26px 0 12px; }
+    .panel {
+        background:white; border:1px solid #e8ecf3; border-radius:17px; padding:20px 21px;
+        box-shadow:0 5px 18px rgba(23,32,51,.035); min-height:100%;
+    }
+    .panel-label { color:#5367e8; font-size:.7rem; font-weight:800; letter-spacing:.13em; }
+    .panel-title { color:#172033; font-family:'Manrope',sans-serif; font-size:1.12rem;
+        font-weight:800; margin:.35rem 0 .35rem; }
+    .panel-copy { color:#738095; font-size:.86rem; margin-bottom:14px; }
+    .metric-card { background:white; border:1px solid #e8ecf3; border-radius:17px;
+        padding:19px 20px; min-height:142px; box-shadow:0 5px 18px rgba(23,32,51,.035); }
+    .score-card { border-top:3px solid var(--status-color,#5367e8); }
+    .metric-label { color:#778196; font-size:.69rem; letter-spacing:.11em; font-weight:800; }
+    .score-number { color:#172033; font-family:'Manrope',sans-serif; font-size:2.35rem;
+        font-weight:800; margin-top:8px; line-height:1.1; }
+    .score-number span,.metric-number span { color:#98a2b3; font-size:1rem; font-weight:600; }
+    .metric-number { color:#172033; font-family:'Manrope',sans-serif; font-size:2.1rem;
+        font-weight:800; margin-top:13px; }
+    .metric-foot { color:#8993a4; font-size:.76rem; margin-top:8px; }
+    .score-track { height:7px; background:#edf0f5; border-radius:99px; margin-top:13px; overflow:hidden; }
+    .score-track div { height:100%; border-radius:99px; }
+    .report-heading { display:flex; align-items:center; justify-content:space-between; gap:16px;
+        margin:12px 0 19px; }
+    .report-heading h2 { margin:3px 0 4px; font-size:1.55rem; }
+    .report-heading p { color:#788397; margin:0; font-size:.88rem; }
+    .eyebrow { color:#5367e8; font-size:.68rem; font-weight:800; letter-spacing:.14em; }
+    .status-pill { white-space:nowrap; border:1px solid color-mix(in srgb,var(--status-color) 25%,white);
+        background:color-mix(in srgb,var(--status-color) 8%,white); color:var(--status-color);
+        border-radius:999px; padding:8px 13px; font-size:.78rem; font-weight:700; }
+    .status-dot { display:inline-block; width:7px; height:7px; border-radius:50%;
+        background:var(--status-color); margin-right:8px; }
+    .criterion-title { display:flex; align-items:center; gap:10px; margin:12px 0 6px; }
+    .criterion-index { background:#eef0ff; color:#5367e8; border-radius:8px; padding:4px 7px;
+        font-size:.7rem; font-weight:800; }
+    .criterion-score { margin-left:auto; font-weight:800; color:#29344a; }
+    div[data-testid="stMetric"] { background:white; border:1px solid #e8ecf3;
+        border-radius:13px; padding:13px 15px; }
+    div[data-testid="stFileUploader"] section { border:1.5px dashed #c8d0df; border-radius:13px; }
+    div.stButton > button[kind="primary"] { background:linear-gradient(100deg,#5367e8,#697cf2);
+        border:0; border-radius:11px; font-weight:700; min-height:3rem; }
+    div.stButton > button { border-radius:10px; }
+    [data-testid="stSidebar"] { background:#f0f3fa; border-right:1px solid #e5e9f1; }
+    [data-testid="stTabs"] button { font-weight:650; }
+    .footer-note { color:#8a94a6; font-size:.76rem; border-top:1px solid #e7ebf2;
+        padding-top:15px; margin-top:30px; }
+    @media (max-width: 700px) {
+        .hero { padding:24px 21px; border-radius:16px; }
+        .hero h1 { font-size:1.65rem; }
+        .report-heading { align-items:flex-start; flex-direction:column; }
     }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-st.markdown('<div class="main-title">📊 PPT Relevance Analyzer</div>', unsafe_allow_html=True)
 st.markdown(
-    '<div class="subtitle">Evaluate how closely a PowerPoint presentation matches your problem statement.</div>',
+    """
+    <div class="hero">
+        <div class="hero-kicker">AI-POWERED PRESENTATION REVIEW</div>
+        <h1>Presentation Relevance<br>Intelligence</h1>
+        <p>Understand whether your slides solve the problem they are meant to address.
+        Get a weighted score, evidence from slides, coverage gaps, and actionable recommendations.</p>
+        <div class="hero-meta">
+            <span class="hero-chip">✦ Evidence-based scoring</span>
+            <span class="hero-chip">▤ Slide-level insights</span>
+            <span class="hero-chip">↗ Actionable recommendations</span>
+        </div>
+    </div>
+    """,
     unsafe_allow_html=True,
 )
 
 api_key = get_api_key()
 
 with st.sidebar:
-    st.header("About this tool")
-    st.write(
-        "Upload a PowerPoint, enter the problem statement, "
-        "and generate an evidence-based relevance report."
-    )
+    st.markdown("### Analysis workspace")
+    st.caption("Your presentation review assistant")
     st.divider()
-    st.caption("Scoring weights")
+    st.markdown("**Evaluation framework**")
     for criterion, weight in SCORING_CRITERIA.items():
-        st.write(f"**{criterion}:** {weight}%")
+        st.markdown(
+            f"<div style='display:flex;justify-content:space-between;gap:8px;"
+            f"font-size:.82rem;margin:9px 0;color:#445066'><span>{criterion}</span>"
+            f"<b>{weight}%</b></div>",
+            unsafe_allow_html=True,
+        )
     st.divider()
-    st.caption(f"Model: {MODEL_ID}")
-    if api_key:
-        st.success("Groq API key detected")
-    else:
-        st.error("Groq API key not found")
+    st.markdown("**AI engine**")
+    st.caption(MODEL_ID)
+    st.success("Groq connection configured")
+    st.caption("Your API key is read from Streamlit Secrets and is not displayed.")
 
-upload_col, details_col = st.columns([1, 1.25], gap="large")
+st.markdown('<div class="section-kicker">01 / PROVIDE YOUR INPUTS</div>', unsafe_allow_html=True)
+upload_col, details_col = st.columns([0.95, 1.25], gap="large")
 
 with upload_col:
-    st.subheader("1. Upload presentation")
+    st.markdown(
+        """<div class="panel">
+        <div class="panel-label">PRESENTATION FILE</div>
+        <div class="panel-title">Upload your PowerPoint</div>
+        <div class="panel-copy">Choose a .pptx file to begin the review.</div>
+        </div>""",
+        unsafe_allow_html=True,
+    )
     uploaded_file = st.file_uploader(
         "Choose a PowerPoint file",
         type=["pptx"],
+        label_visibility="collapsed",
         help="Upload a .pptx file. Legacy .ppt files are not supported.",
     )
-
     if uploaded_file:
-        st.success(f"Uploaded: {uploaded_file.name}")
-        st.caption(f"File size: {uploaded_file.size / 1024:.1f} KB")
+        st.success(f"Ready to analyze · {uploaded_file.name}")
+        st.caption(f"{uploaded_file.size / 1024:.1f} KB")
 
 with details_col:
-    st.subheader("2. Enter problem statement")
+    st.markdown(
+        """<div class="panel">
+        <div class="panel-label">PROBLEM CONTEXT</div>
+        <div class="panel-title">What should this presentation address?</div>
+        <div class="panel-copy">Describe the expected problem or project objective. The AI uses this as its evaluation benchmark.</div>
+        </div>""",
+        unsafe_allow_html=True,
+    )
     problem_statement = st.text_area(
-        "Describe the problem your PPT is expected to address",
-        height=190,
-        placeholder=(
-            "Example: Develop an AI-powered system that detects "
-            "plant diseases from leaf images and recommends treatments."
-        ),
+        "Problem statement",
+        height=145,
+        label_visibility="collapsed",
+        placeholder="Example: Develop an AI-powered system that detects plant diseases from leaf images and recommends suitable treatments...",
     )
 
-st.subheader("3. Analysis settings")
-with st.expander("What will be evaluated?", expanded=False):
+st.markdown('<div class="section-kicker">02 / REVIEW CONFIGURATION</div>', unsafe_allow_html=True)
+with st.expander("View scoring methodology", expanded=False):
     st.write(
-        "The presentation is evaluated against five weighted criteria: "
-        "problem alignment (30%), technical concept relevance (25%), "
-        "solution coverage (20%), practical implementation (15%), "
-        "and supporting content (10%)."
+        "The presentation is evaluated using five weighted dimensions. "
+        "Each dimension receives a rating from 0–100, supported by slide evidence. "
+        "The final score is the weighted sum of these ratings."
+    )
+    st.dataframe(
+        pd.DataFrame([{"Criterion": k, "Weight": f"{v}%"} for k, v in SCORING_CRITERIA.items()]),
+        hide_index=True,
+        use_container_width=True,
     )
 
 analyze_clicked = st.button(
-    "🔍 Analyze PPT relevance",
+    "Run presentation analysis  →",
     type="primary",
     use_container_width=True,
     disabled=(uploaded_file is None or not problem_statement.strip()),
@@ -592,7 +727,7 @@ analyze_clicked = st.button(
 
 if analyze_clicked:
     try:
-        with st.spinner("Extracting slide text and tables..."):
+        with st.spinner("Reading presentation content..."):
             uploaded_file.seek(0)
             ppt_data = extract_ppt_content(uploaded_file)
 
@@ -603,11 +738,6 @@ if analyze_clicked:
         total_text_chars = sum(len(s["content"]) for s in ppt_data)
         slides_with_text = sum(bool(s["content"].strip()) for s in ppt_data)
 
-        info1, info2, info3 = st.columns(3)
-        info1.metric("Total slides", len(ppt_data))
-        info2.metric("Slides with editable text", slides_with_text)
-        info3.metric("Extracted characters", f"{total_text_chars:,}")
-
         if total_text_chars == 0:
             st.error(
                 "No editable text or tables were extracted. "
@@ -616,39 +746,37 @@ if analyze_clicked:
             st.stop()
 
         agent = create_agent(api_key)
-
-        with st.spinner("Evaluating relevance with the AI agent..."):
-            evaluation = analyze_presentation(
-                agent,
-                ppt_data,
-                problem_statement.strip(),
-            )
+        with st.spinner("Comparing slide evidence against your problem statement..."):
+            evaluation = analyze_presentation(agent, ppt_data, problem_statement.strip())
 
         st.session_state["ppt_evaluation"] = evaluation
         st.session_state["ppt_filename"] = uploaded_file.name
         st.session_state["ppt_slide_count"] = len(ppt_data)
-        st.success("Analysis completed successfully!")
+        st.session_state["ppt_text_chars"] = total_text_chars
+        st.session_state["ppt_slides_with_text"] = slides_with_text
+        st.success("Analysis completed. Your report is ready below.")
 
     except json.JSONDecodeError:
-        st.error(
-            "The model response was not valid JSON. "
-            "Please try again; if the issue continues, reduce the PPT size."
-        )
+        st.error("The model response was not valid JSON. Try again or reduce the presentation size.")
     except Exception as exc:
         st.error(f"Analysis failed: {exc}")
         st.exception(exc)
 
 if "ppt_evaluation" in st.session_state:
-    st.divider()
-    st.caption(
-        f"Report for {st.session_state.get('ppt_filename', 'uploaded presentation')} "
-        f"· {st.session_state.get('ppt_slide_count', 0)} slides"
-    )
+    st.markdown('<div class="section-kicker">03 / YOUR ANALYSIS REPORT</div>', unsafe_allow_html=True)
+    meta1, meta2, meta3 = st.columns(3)
+    meta1.metric("Presentation", st.session_state.get("ppt_filename", "Uploaded file"))
+    meta2.metric("Slides reviewed", st.session_state.get("ppt_slide_count", 0))
+    meta3.metric("Extracted characters", f'{st.session_state.get("ppt_text_chars", 0):,}')
     render_report(st.session_state["ppt_evaluation"])
 
-st.divider()
-st.caption(
-    "Note: This version evaluates editable slide text and tables. "
-    "It does not yet analyze text embedded in images, diagrams, or chart visuals. "
-    "AI scores should be reviewed alongside the cited slide evidence."
+st.markdown(
+    """
+    <div class="footer-note">
+    Scope note: This version evaluates editable slide text and tables. It does not yet interpret
+    text embedded inside images, diagrams, screenshots, or chart visuals. AI-generated scores
+    should be reviewed alongside the cited slide evidence.
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
